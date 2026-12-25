@@ -13974,6 +13974,27 @@ int export_handle_export_folder(
 
 		target_path = NULL;
 
+		/* The size of the existing folder name can be smaller than that of the default folder name
+		 */
+		memory_free(
+		 folder_name );
+
+		folder_name_size = 12;
+
+		folder_name = system_string_allocate(
+		               folder_name_size );
+
+		if( folder_name == NULL )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_MEMORY,
+			 LIBCERROR_MEMORY_ERROR_INSUFFICIENT,
+			 "%s: unable to create folder name.",
+			 function );
+
+			goto on_error;
+		}
 		print_count = system_string_sprintf(
 		               folder_name,
 		               12,
@@ -13993,7 +14014,6 @@ int export_handle_export_folder(
 			goto on_error;
 		}
 		folder_name[ 11 ] = 0;
-		folder_name_size  = 12;
 
 		log_handle_printf(
 		 log_handle,
