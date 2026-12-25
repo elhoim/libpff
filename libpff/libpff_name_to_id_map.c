@@ -365,19 +365,27 @@ int libpff_name_to_id_map_read(
 
 		goto on_error;
 	}
-	if( name_to_id_map_entries_data == NULL )
+	/* The name to id map can be present without any entries, for example in files created by Outlook 97
+	 */
+	if( ( name_to_id_map_entries_data == NULL )
+	 || ( name_to_id_map_entries_data_size == 0 ) )
 	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
-		 "%s: missing name to id map entries data.",
-		 function );
+		if( libpff_item_values_free(
+		     &item_values,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_FINALIZE_FAILED,
+			 "%s: unable to free name to id map item values.",
+			 function );
 
-		goto on_error;
+			goto on_error;
+		}
+		return( 0 );
 	}
-	if( ( name_to_id_map_entries_data_size == 0 )
-	 || ( name_to_id_map_entries_data_size > (size_t) SSIZE_MAX ) )
+	if( name_to_id_map_entries_data_size > (size_t) SSIZE_MAX )
 	{
 		libcerror_error_set(
 		 error,
