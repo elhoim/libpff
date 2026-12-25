@@ -1238,6 +1238,10 @@ int libpff_item_tree_create_leaf_node_from_descriptor_index_value(
 
 			goto on_error;
 		}
+		/* The item descriptor is now managed by the root folder item tree node
+		 */
+		item_descriptor = NULL;
+
 		result = libcdata_tree_node_insert_node(
 			  item_tree->root_node,
 			  *root_folder_item_tree_node,
