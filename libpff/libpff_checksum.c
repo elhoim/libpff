@@ -20,20 +20,22 @@
  */
 
 #include <common.h>
+#include <byte_stream.h>
 #include <types.h>
 
 #include "libpff_libcerror.h"
 
-/* Table of CRC-32 values of 8-bit values
+/* Tables of CRC-32 values of 8-bit values
+ * Table n contains the CRC-32 values of an 8-bit value followed by n zero bytes
  */
-uint32_t libpff_checksum_crc32_table[ 256 ];
+uint32_t libpff_checksum_crc32_table[ 8 ][ 256 ];
 
 /* Value to indicate the CRC-32 table been computed
  */
 int libpff_checksum_crc32_table_computed = 0;
 
-/* Initializes the internal CRC-32 table
- * The table speeds up the CRC-32 calculation
+/* Initializes the internal CRC-32 tables
+ * The tables speed up the CRC-32 calculation
  */
 void libpff_checksum_initialize_crc32_table(
       uint32_t polynomial )
@@ -41,6 +43,7 @@ void libpff_checksum_initialize_crc32_table(
 	uint32_t checksum    = 0;
 	uint32_t table_index = 0;
 	uint8_t bit_iterator = 0;
+	uint8_t table_number = 0;
 
 	for( table_index = 0;
 	     table_index < 256;
@@ -61,7 +64,20 @@ void libpff_checksum_initialize_crc32_table(
 				checksum = checksum >> 1;
 			}
 		}
-		libpff_checksum_crc32_table[ table_index ] = checksum;
+		libpff_checksum_crc32_table[ 0 ][ table_index ] = checksum;
+	}
+	for( table_number = 1;
+	     table_number < 8;
+	     table_number++ )
+	{
+		for( table_index = 0;
+		     table_index < 256;
+		     table_index++ )
+		{
+			checksum = libpff_checksum_crc32_table[ table_number - 1 ][ table_index ];
+
+			libpff_checksum_crc32_table[ table_number ][ table_index ] = libpff_checksum_crc32_table[ 0 ][ checksum & 0x000000ffUL ] ^ ( checksum >> 8 );
+		}
 	}
 	libpff_checksum_crc32_table_computed = 1;
 }
@@ -127,7 +143,7 @@ int libpff_checksum_calculate_crc32(
 	{
 		table_index = ( safe_checksum ^ buffer[ buffer_offset ] ) & 0x000000ffUL;
 
-		safe_checksum = libpff_checksum_crc32_table[ table_index ] ^ ( safe_checksum >> 8 );
+		safe_checksum = libpff_checksum_crc32_table[ 0 ][ table_index ] ^ ( safe_checksum >> 8 );
         }
         *checksum = safe_checksum ^ 0xffffffffUL;
 
@@ -148,6 +164,7 @@ int libpff_checksum_calculate_weak_crc32(
 	size_t buffer_offset   = 0;
 	uint32_t safe_checksum = 0;
 	uint32_t table_index   = 0;
+	uint32_t value_32bit   = 0;
 
 	if( checksum == NULL )
 	{
@@ -189,14 +206,37 @@ int libpff_checksum_calculate_weak_crc32(
 	}
 	safe_checksum = initial_value;
 
-        for( buffer_offset = 0;
-	     buffer_offset < size;
-	     buffer_offset++ )
+	while( ( size - buffer_offset ) >= 8 )
+	{
+		byte_stream_copy_to_uint32_little_endian(
+		 &( buffer[ buffer_offset ] ),
+		 value_32bit );
+
+		safe_checksum ^= value_32bit;
+
+		byte_stream_copy_to_uint32_little_endian(
+		 &( buffer[ buffer_offset + 4 ] ),
+		 value_32bit );
+
+		safe_checksum = libpff_checksum_crc32_table[ 7 ][ safe_checksum & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 6 ][ ( safe_checksum >> 8 ) & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 5 ][ ( safe_checksum >> 16 ) & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 4 ][ safe_checksum >> 24 ]
+		              ^ libpff_checksum_crc32_table[ 3 ][ value_32bit & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 2 ][ ( value_32bit >> 8 ) & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 1 ][ ( value_32bit >> 16 ) & 0x000000ffUL ]
+		              ^ libpff_checksum_crc32_table[ 0 ][ value_32bit >> 24 ];
+
+		buffer_offset += 8;
+	}
+	while( buffer_offset < size )
 	{
 		table_index = ( safe_checksum ^ buffer[ buffer_offset ] ) & 0x000000ffUL;
 
-		safe_checksum = libpff_checksum_crc32_table[ table_index ] ^ ( safe_checksum >> 8 );
-        }
+		safe_checksum = libpff_checksum_crc32_table[ 0 ][ table_index ] ^ ( safe_checksum >> 8 );
+
+		buffer_offset++;
+	}
 	*checksum = safe_checksum;
 
         return( 1 );

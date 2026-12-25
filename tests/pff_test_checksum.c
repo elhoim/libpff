@@ -196,6 +196,29 @@ int pff_test_checksum_calculate_weak_crc32(
 	 "error",
 	 error );
 
+	/* Test with a buffer that is not aligned and a size that is not a multiple of 8
+	 */
+	result = libpff_checksum_calculate_weak_crc32(
+	          &checksum,
+	          &( data[ 1 ] ),
+	          13,
+	          0x12345678UL,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	PFF_TEST_ASSERT_EQUAL_UINT32(
+	 "checksum",
+	 checksum,
+	 (uint32_t) 0x300d1641UL );
+
+	PFF_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
 	/* Test error cases
 	 */
 	result = libpff_checksum_calculate_weak_crc32(
