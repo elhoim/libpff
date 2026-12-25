@@ -21,12 +21,14 @@
 
 #include <common.h>
 #include <file_stream.h>
+#include <memory.h>
 #include <types.h>
 
 #if defined( HAVE_STDLIB_H ) || defined( WINAPI )
 #include <stdlib.h>
 #endif
 
+#include "pff_test_libcdata.h"
 #include "pff_test_libcerror.h"
 #include "pff_test_libpff.h"
 #include "pff_test_macros.h"
@@ -35,6 +37,8 @@
 
 #include "../libpff/libpff_definitions.h"
 #include "../libpff/libpff_mapi.h"
+#include "../libpff/libpff_name_to_id_map.h"
+#include "../libpff/libpff_record_entry.h"
 #include "../libpff/libpff_record_set.h"
 
 #if defined( __GNUC__ ) && !defined( LIBPFF_DLL_IMPORT )
@@ -1073,6 +1077,276 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libpff_record_set_get_entry_by_utf8_name function with named entries
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_record_set_get_entry_by_utf8_name_with_entries(
+     void )
+{
+	uint8_t utf8_names[ 4 ][ 5 ] = {
+		{ 'T', 'a', 's', 'k', 0 },
+		{ 'T', 'e', 's', 't', 0 },
+		{ 'T', 'e', 'x', 't', 0 },
+		{ 'Z', 'e', 'r', 'o', 0 } };
+
+	/* The index of the entry that should match or -1 if none
+	 */
+	int expected_entry_indexes[ 4 ] = {
+		0, -1, 1, -1 };
+
+	uint8_t entry_names[ 2 ][ 5 ] = {
+		{ 'T', 'a', 's', 'k', 0 },
+		{ 'T', 'e', 'x', 't', 0 } };
+
+	libpff_internal_name_to_id_map_entry_t name_to_id_map_entries[ 2 ];
+	libpff_record_entry_t *record_entries[ 2 ];
+
+	libcerror_error_t *error            = NULL;
+	libpff_record_entry_t *record_entry = NULL;
+	libpff_record_set_t *record_set     = NULL;
+	int entry_index                     = 0;
+	int expected_result                 = 0;
+	int result                          = 0;
+	int test_index                      = 0;
+
+	/* Initialize test
+	 */
+	result = libpff_record_set_initialize(
+	          &record_set,
+	          2,
+	          LIBPFF_CODEPAGE_WINDOWS_1251,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( entry_index = 0;
+	     entry_index < 2;
+	     entry_index++ )
+	{
+		result = libpff_record_set_get_entry_by_index(
+		          record_set,
+		          entry_index,
+		          &( record_entries[ entry_index ] ),
+		          &error );
+
+		PFF_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		memory_set(
+		 &( name_to_id_map_entries[ entry_index ] ),
+		 0,
+		 sizeof( libpff_internal_name_to_id_map_entry_t ) );
+
+		name_to_id_map_entries[ entry_index ].type            = LIBPFF_NAME_TO_ID_MAP_ENTRY_TYPE_STRING;
+		name_to_id_map_entries[ entry_index ].string_value    = entry_names[ entry_index ];
+		name_to_id_map_entries[ entry_index ].value_size      = 5;
+		name_to_id_map_entries[ entry_index ].is_ascii_string = 1;
+
+		( (libpff_internal_record_entry_t *) record_entries[ entry_index ] )->name_to_id_map_entry = &( name_to_id_map_entries[ entry_index ] );
+	}
+	/* Test regular cases
+	 */
+	for( test_index = 0;
+	     test_index < 4;
+	     test_index++ )
+	{
+		expected_result = ( expected_entry_indexes[ test_index ] == -1 ) ? 0 : 1;
+
+		result = libpff_record_set_get_entry_by_utf8_name(
+		          record_set,
+		          utf8_names[ test_index ],
+		          4,
+		          0,
+		          &record_entry,
+		          LIBPFF_ENTRY_VALUE_FLAG_MATCH_ANY_VALUE_TYPE,
+		          &error );
+
+		PFF_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 expected_result );
+
+		PFF_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		if( expected_result != 0 )
+		{
+			PFF_TEST_ASSERT_EQUAL_INT(
+			 "record_entry matches",
+			 ( record_entry == record_entries[ expected_entry_indexes[ test_index ] ] ),
+			 1 );
+		}
+		record_entry = NULL;
+	}
+	/* Clean up
+	 */
+	result = libpff_internal_record_set_free(
+	          (libpff_internal_record_set_t **) &record_set,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( record_set != NULL )
+	{
+		libpff_internal_record_set_free(
+		 (libpff_internal_record_set_t **) &record_set,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Tests the libpff_record_set_get_entry_by_utf16_name function with named entries
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_record_set_get_entry_by_utf16_name_with_entries(
+     void )
+{
+	uint16_t utf16_names[ 4 ][ 5 ] = {
+		{ 'T', 'a', 's', 'k', 0 },
+		{ 'T', 'e', 's', 't', 0 },
+		{ 'T', 'e', 'x', 't', 0 },
+		{ 'Z', 'e', 'r', 'o', 0 } };
+
+	/* The index of the entry that should match or -1 if none
+	 */
+	int expected_entry_indexes[ 4 ] = {
+		0, -1, 1, -1 };
+
+	uint8_t entry_names[ 2 ][ 5 ] = {
+		{ 'T', 'a', 's', 'k', 0 },
+		{ 'T', 'e', 'x', 't', 0 } };
+
+	libpff_internal_name_to_id_map_entry_t name_to_id_map_entries[ 2 ];
+	libpff_record_entry_t *record_entries[ 2 ];
+
+	libcerror_error_t *error            = NULL;
+	libpff_record_entry_t *record_entry = NULL;
+	libpff_record_set_t *record_set     = NULL;
+	int entry_index                     = 0;
+	int expected_result                 = 0;
+	int result                          = 0;
+	int test_index                      = 0;
+
+	/* Initialize test
+	 */
+	result = libpff_record_set_initialize(
+	          &record_set,
+	          2,
+	          LIBPFF_CODEPAGE_WINDOWS_1251,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( entry_index = 0;
+	     entry_index < 2;
+	     entry_index++ )
+	{
+		result = libpff_record_set_get_entry_by_index(
+		          record_set,
+		          entry_index,
+		          &( record_entries[ entry_index ] ),
+		          &error );
+
+		PFF_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		memory_set(
+		 &( name_to_id_map_entries[ entry_index ] ),
+		 0,
+		 sizeof( libpff_internal_name_to_id_map_entry_t ) );
+
+		name_to_id_map_entries[ entry_index ].type            = LIBPFF_NAME_TO_ID_MAP_ENTRY_TYPE_STRING;
+		name_to_id_map_entries[ entry_index ].string_value    = entry_names[ entry_index ];
+		name_to_id_map_entries[ entry_index ].value_size      = 5;
+		name_to_id_map_entries[ entry_index ].is_ascii_string = 1;
+
+		( (libpff_internal_record_entry_t *) record_entries[ entry_index ] )->name_to_id_map_entry = &( name_to_id_map_entries[ entry_index ] );
+	}
+	/* Test regular cases
+	 */
+	for( test_index = 0;
+	     test_index < 4;
+	     test_index++ )
+	{
+		expected_result = ( expected_entry_indexes[ test_index ] == -1 ) ? 0 : 1;
+
+		result = libpff_record_set_get_entry_by_utf16_name(
+		          record_set,
+		          utf16_names[ test_index ],
+		          4,
+		          0,
+		          &record_entry,
+		          LIBPFF_ENTRY_VALUE_FLAG_MATCH_ANY_VALUE_TYPE,
+		          &error );
+
+		PFF_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 expected_result );
+
+		PFF_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		if( expected_result != 0 )
+		{
+			PFF_TEST_ASSERT_EQUAL_INT(
+			 "record_entry matches",
+			 ( record_entry == record_entries[ expected_entry_indexes[ test_index ] ] ),
+			 1 );
+		}
+		record_entry = NULL;
+	}
+	/* Clean up
+	 */
+	result = libpff_internal_record_set_free(
+	          (libpff_internal_record_set_t **) &record_set,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( record_set != NULL )
+	{
+		libpff_internal_record_set_free(
+		 (libpff_internal_record_set_t **) &record_set,
+		 NULL );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBPFF_DLL_IMPORT ) */
 
 /* The main program
@@ -1125,6 +1399,14 @@ int main(
 	PFF_TEST_RUN(
 	 "libpff_record_set_resize",
 	 pff_test_record_set_resize );
+
+	PFF_TEST_RUN(
+	 "libpff_record_set_get_entry_by_utf8_name with entries",
+	 pff_test_record_set_get_entry_by_utf8_name_with_entries );
+
+	PFF_TEST_RUN(
+	 "libpff_record_set_get_entry_by_utf16_name with entries",
+	 pff_test_record_set_get_entry_by_utf16_name_with_entries );
 
 #if !defined( __BORLANDC__ ) || ( __BORLANDC__ >= 0x0560 )
 
