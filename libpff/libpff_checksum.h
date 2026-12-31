@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 LIBPFF_EXTERN_VARIABLE \
-uint32_t libpff_checksum_crc32_table[ 256 ];
+uint32_t libpff_checksum_crc32_table[ 8 ][ 256 ];
 
 LIBPFF_EXTERN_VARIABLE \
 int libpff_checksum_crc32_table_computed;
