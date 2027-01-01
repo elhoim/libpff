@@ -34,6 +34,7 @@
 
 #include "pff_test_function_hooks.h"
 #include "pff_test_getopt.h"
+#include "pff_test_image.h"
 #include "pff_test_libcdata.h"
 #include "pff_test_libcerror.h"
 #include "pff_test_libclocale.h"
@@ -42,6 +43,11 @@
 #include "pff_test_macros.h"
 #include "pff_test_memory.h"
 #include "pff_test_unused.h"
+
+#if defined( HAVE_PFF_TEST_MEMORY ) && !defined( WINAPI )
+#include <dirent.h>
+#include <unistd.h>
+#endif
 
 #include "../libpff/libpff_definitions.h"
 #include "../libpff/libpff_file.h"
@@ -5128,6 +5134,493 @@ on_error:
 	return( 0 );
 }
 
+#if defined( HAVE_PFF_TEST_MEMORY ) && !defined( WINAPI )
+
+#define PFF_TEST_EXPORT_HANDLE_PATH		"pff_test_export_sweep"
+#define PFF_TEST_EXPORT_HANDLE_LOG_FILE		"pff_test_export_sweep.log"
+#define PFF_TEST_EXPORT_HANDLE_SOURCE_FILE	"pff_test_export_sweep.pst"
+
+/* Removes a file, or a directory and its contents
+ */
+void pff_test_tools_export_handle_remove_path(
+      const char *path )
+{
+	char entry_path[ 1024 ];
+
+	struct dirent *entry = NULL;
+	DIR *directory       = NULL;
+
+	directory = opendir(
+	             path );
+
+	if( directory == NULL )
+	{
+		unlink(
+		 path );
+
+		return;
+	}
+	for( entry = readdir( directory );
+	     entry != NULL;
+	     entry = readdir( directory ) )
+	{
+		if( ( narrow_string_compare( entry->d_name, ".", 2 ) == 0 )
+		 || ( narrow_string_compare( entry->d_name, "..", 3 ) == 0 ) )
+		{
+			continue;
+		}
+		if( snprintf(
+		     entry_path,
+		     1024,
+		     "%s/%s",
+		     path,
+		     entry->d_name ) >= 1024 )
+		{
+			continue;
+		}
+		pff_test_tools_export_handle_remove_path(
+		 entry_path );
+	}
+	closedir(
+	 directory );
+
+	rmdir(
+	 path );
+}
+
+/* Sets the number of calls of a function that succeed before one fails
+ * failure_type 0: malloc, 1: realloc, 2: memset, 3: memcpy, 4: write, 5: fprintf, 6: fclose
+ * A number of -1 disables the failure
+ * Returns the previous number
+ */
+int pff_test_tools_export_handle_set_failure(
+     int failure_type,
+     int number )
+{
+	int *attempts_before_fail = NULL;
+	int previous_number       = 0;
+
+	switch( failure_type )
+	{
+		case 0:
+			attempts_before_fail = &pff_test_malloc_attempts_before_fail;
+			break;
+
+		case 1:
+			attempts_before_fail = &pff_test_realloc_attempts_before_fail;
+			break;
+
+		case 2:
+			attempts_before_fail = &pff_test_memset_attempts_before_fail;
+			break;
+
+		case 3:
+			attempts_before_fail = &pff_test_memcpy_attempts_before_fail;
+			break;
+
+#if defined( PFF_TEST_FUNCTION_HOOKS )
+		case 4:
+			attempts_before_fail = &pff_test_write_attempts_before_fail;
+			break;
+
+		case 5:
+			attempts_before_fail = &pff_test_fprintf_attempts_before_fail;
+			break;
+
+		case 6:
+			attempts_before_fail = &pff_test_fclose_attempts_before_fail;
+			break;
+#endif
+		default:
+			return( -1 );
+	}
+	previous_number       = *attempts_before_fail;
+	*attempts_before_fail = number;
+
+	return( previous_number );
+}
+
+/* Retrieves an item of the synthetic file image
+ * Items 0 to 16 are the messages, 17 the orphan item, 18 the recovered item,
+ * 19 the Deleted Items folder and 20 the message store
+ * Returns 1 if successful or -1 on error
+ */
+int pff_test_tools_export_handle_get_item(
+     libpff_file_t *file,
+     int item_number,
+     libpff_item_t **item,
+     libcerror_error_t **error )
+{
+	if( item_number < PFF_TEST_IMAGE_NUMBER_OF_MESSAGES )
+	{
+		return( libpff_file_get_item_by_identifier(
+		         file,
+		         PFF_TEST_IMAGE_IDENTIFIER_FIRST_MESSAGE + ( (uint32_t) item_number * 0x20 ),
+		         item,
+		         error ) );
+	}
+	if( item_number == PFF_TEST_IMAGE_NUMBER_OF_MESSAGES )
+	{
+		return( libpff_file_get_orphan_item_by_index(
+		         file,
+		         0,
+		         item,
+		         error ) );
+	}
+	if( item_number == ( PFF_TEST_IMAGE_NUMBER_OF_MESSAGES + 1 ) )
+	{
+		return( libpff_file_get_recovered_item_by_index(
+		         file,
+		         0,
+		         item,
+		         error ) );
+	}
+	if( item_number == ( PFF_TEST_IMAGE_NUMBER_OF_MESSAGES + 2 ) )
+	{
+		return( libpff_file_get_item_by_identifier(
+		         file,
+		         PFF_TEST_IMAGE_IDENTIFIER_DELETED_FOLDER,
+		         item,
+		         error ) );
+	}
+	return( libpff_file_get_message_store(
+	         file,
+	         item,
+	         error ) );
+}
+
+/* Tests exporting the items of a synthetic file image with functions that fail
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_tools_export_handle_failing_exports(
+     void )
+{
+	export_handle_t *export_handle = NULL;
+	libcerror_error_t *error       = NULL;
+	libpff_file_t *file            = NULL;
+	libpff_item_t *item            = NULL;
+	log_handle_t *log_handle       = NULL;
+	pff_test_image_t *image        = NULL;
+	FILE *notify_stream            = NULL;
+	int failure_type               = 0;
+	int format                     = 0;
+	int has_failed                 = 0;
+	int item_number                = 0;
+	int number_of_formats          = 0;
+	int number_of_types            = 4;
+	int result                     = 0;
+	int test_number                = 0;
+
+#if defined( PFF_TEST_FUNCTION_HOOKS )
+	number_of_types = 7;
+#endif
+
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_PATH );
+
+	result = pff_test_image_initialize(
+	          &image,
+	          PFF_TEST_IMAGE_TYPE_64BIT,
+	          PFF_TEST_IMAGE_FLAG_DELETED_ITEMS );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = pff_test_image_write_file(
+	          image,
+	          PFF_TEST_EXPORT_HANDLE_SOURCE_FILE );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libpff_file_initialize(
+	          &file,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libpff_file_open(
+	          file,
+	          PFF_TEST_EXPORT_HANDLE_SOURCE_FILE,
+	          LIBPFF_OPEN_READ,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libpff_file_recover_items(
+	          file,
+	          LIBPFF_RECOVERY_FLAG_IGNORE_ALLOCATION_DATA,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = export_handle_initialize(
+	          &export_handle,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	notify_stream = tmpfile();
+
+	PFF_TEST_ASSERT_IS_NOT_NULL(
+	 "notify_stream",
+	 notify_stream );
+
+	export_handle->notify_stream = notify_stream;
+
+	/* The export prints error backtraces
+	 */
+	libcnotify_stream_set(
+	 notify_stream,
+	 NULL );
+
+	result = log_handle_initialize(
+	          &log_handle,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = log_handle_open(
+	          log_handle,
+	          PFF_TEST_EXPORT_HANDLE_LOG_FILE,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( item_number = 0;
+	     item_number < ( PFF_TEST_IMAGE_NUMBER_OF_MESSAGES + 4 );
+	     item_number++ )
+	{
+		/* The message with attachments is also exported in the FTK format and with item values
+		 */
+		number_of_formats = ( item_number == 0 ) ? 3 : 1;
+
+		for( format = 0;
+		     format < number_of_formats;
+		     format++ )
+		{
+			export_handle->preferred_export_format = EXPORT_FORMAT_TEXT;
+			export_handle->dump_item_values        = 0;
+
+			if( item_number == 0 )
+			{
+				export_handle->preferred_export_format = ( format == 0 ) ? EXPORT_FORMAT_ALL : EXPORT_FORMAT_FTK;
+				export_handle->dump_item_values        = ( format == 2 ) ? 1 : 0;
+			}
+			for( failure_type = 0;
+			     failure_type < number_of_types;
+			     failure_type++ )
+			{
+				/* To limit the run time the other items only fail memory allocations and writes
+				 */
+				if( ( item_number != 0 )
+				 && ( failure_type != 0 )
+				 && ( failure_type != 4 ) )
+				{
+					continue;
+				}
+				/* Stops at the first number without a failure, for which the export must succeed
+				 */
+				test_number = 0;
+
+				do
+				{
+					result = libcpath_path_make_directory(
+					          PFF_TEST_EXPORT_HANDLE_PATH,
+					          &error );
+
+					PFF_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					result = pff_test_tools_export_handle_get_item(
+					          file,
+					          item_number,
+					          &item,
+					          &error );
+
+					PFF_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					pff_test_tools_export_handle_set_failure(
+					 failure_type,
+					 test_number );
+
+					result = export_handle_export_item(
+					          export_handle,
+					          item,
+					          0,
+					          1,
+					          PFF_TEST_EXPORT_HANDLE_PATH,
+					          narrow_string_length(
+					           PFF_TEST_EXPORT_HANDLE_PATH ),
+					          log_handle,
+					          &error );
+
+					has_failed = ( pff_test_tools_export_handle_set_failure(
+					                failure_type,
+					                -1 ) == -1 );
+
+					/* A failure can be logged while the remaining values are exported
+					 */
+					if( result != 1 )
+					{
+						PFF_TEST_ASSERT_EQUAL_INT(
+						 "has_failed",
+						 has_failed,
+						 1 );
+					}
+					if( error != NULL )
+					{
+						PFF_TEST_ASSERT_EQUAL_INT(
+						 "has_failed",
+						 has_failed,
+						 1 );
+
+						libcerror_error_free(
+						 &error );
+					}
+					result = libpff_item_free(
+					          &item,
+					          &error );
+
+					PFF_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					pff_test_tools_export_handle_remove_path(
+					 PFF_TEST_EXPORT_HANDLE_PATH );
+
+					/* After a number of calls only a sample of the calls fails, to limit the run time
+					 */
+					test_number += 1 + ( test_number / 500 );
+				}
+				while( has_failed != 0 );
+			}
+		}
+	}
+	result = log_handle_close(
+	          log_handle,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	log_handle_free(
+	 &log_handle,
+	 NULL );
+	export_handle_free(
+	 &export_handle,
+	 NULL );
+	libcnotify_stream_set(
+	 NULL,
+	 NULL );
+	file_stream_close(
+	 notify_stream );
+	libpff_file_free(
+	 &file,
+	 NULL );
+	pff_test_image_free(
+	 &image );
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_LOG_FILE );
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_SOURCE_FILE );
+
+	return( 1 );
+
+on_error:
+	libcnotify_stream_set(
+	 NULL,
+	 NULL );
+
+	fprintf(
+	 stderr,
+	 "Item: %d, format: %d, failure type: %d, test number: %d\n",
+	 item_number,
+	 format,
+	 failure_type,
+	 test_number );
+
+	if( error != NULL )
+	{
+		libcerror_error_backtrace_fprint(
+		 error,
+		 stderr );
+		libcerror_error_free(
+		 &error );
+	}
+	if( item != NULL )
+	{
+		libpff_item_free(
+		 &item,
+		 NULL );
+	}
+	if( log_handle != NULL )
+	{
+		log_handle_free(
+		 &log_handle,
+		 NULL );
+	}
+	if( export_handle != NULL )
+	{
+		export_handle_free(
+		 &export_handle,
+		 NULL );
+	}
+	if( notify_stream != NULL )
+	{
+		file_stream_close(
+		 notify_stream );
+	}
+	if( file != NULL )
+	{
+		libpff_file_free(
+		 &file,
+		 NULL );
+	}
+	pff_test_image_free(
+	 &image );
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_LOG_FILE );
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_SOURCE_FILE );
+	pff_test_tools_export_handle_remove_path(
+	 PFF_TEST_EXPORT_HANDLE_PATH );
+
+	return( 0 );
+}
+
+#endif /* defined( HAVE_PFF_TEST_MEMORY ) && !defined( WINAPI ) */
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -5185,6 +5678,19 @@ int main(
 	PFF_TEST_RUN(
 	 "export_handle_synthetic_items",
 	 pff_test_tools_export_handle_synthetic_items );
+
+#endif
+
+#if defined( HAVE_PFF_TEST_MEMORY ) && !defined( WINAPI )
+
+	/* This test does not depend on the source
+	 */
+	if( source == NULL )
+	{
+		PFF_TEST_RUN(
+		 "export_handle_failing_exports",
+		 pff_test_tools_export_handle_failing_exports );
+	}
 
 #endif
 

@@ -2831,6 +2831,383 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libpff_deflate_decompress function with invalid compressed data
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_deflate_invalid_data(
+     void )
+{
+	/* A dynamic block with 32 distance codes
+	 */
+	static const uint8_t distance_codes_out_of_bounds[ 14 ] = {
+		0x05, 0xff, 0x01, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+
+	/* A code size repeat as the first symbol
+	 */
+	static const uint8_t repeat_without_previous_code_size[ 14 ] = {
+		0x05, 0xe0, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00 };
+
+	/* A zero repeat that exceeds the number of code sizes
+	 */
+	static const uint8_t repeat_exceeds_number_of_code_sizes[ 16 ] = {
+		0x05, 0xe0, 0x81, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfc, 0xff, 0x03, 0x00, 0x00, 0x00, 0x00 };
+
+	/* No code size for the end-of-block symbol 256
+	 */
+	static const uint8_t missing_end_of_block_code_size[ 16 ] = {
+		0x05, 0xe0, 0x81, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xfc, 0x6f, 0x03, 0x00, 0x00, 0x00, 0x00 };
+
+	/* An over-subscribed literal code
+	 */
+	static const uint8_t literal_code_over_subscribed[ 46 ] = {
+		0x05, 0xe0, 0x01, 0x04, 0x00, 0x00, 0x00, 0x00, 0x10, 0xfc, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x00, 0x00, 0x00, 0x00 };
+
+	/* A distance that refers before the start of the data
+	 */
+	static const uint8_t distance_without_data[ 6 ] = {
+		0x03, 0x02, 0x00, 0x00, 0x00, 0x00 };
+
+	/* A literal symbol 286
+	 */
+	static const uint8_t invalid_symbol[ 6 ] = {
+		0x1b, 0x03, 0x00, 0x00, 0x00, 0x00 };
+
+	/* A back reference that does not fit in 3 bytes of output
+	 */
+	static const uint8_t output_too_small[ 8 ] = {
+		0x4b, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00 };
+
+	static const uint8_t *compressed_data[ 8 ] = {
+		distance_codes_out_of_bounds,
+		repeat_without_previous_code_size,
+		repeat_exceeds_number_of_code_sizes,
+		missing_end_of_block_code_size,
+		literal_code_over_subscribed,
+		distance_without_data,
+		invalid_symbol,
+		output_too_small };
+
+	size_t compressed_data_sizes[ 8 ] = { 14, 14, 16, 16, 46, 6, 6, 8 };
+
+	uint8_t uncompressed_data[ 64 ];
+
+	libcerror_error_t *error      = NULL;
+	size_t uncompressed_data_size = 0;
+	int data_index                = 0;
+	int result                    = 0;
+
+	for( data_index = 0;
+	     data_index < 8;
+	     data_index++ )
+	{
+		/* The output is only too small for the last compressed data
+		 */
+		uncompressed_data_size = ( data_index == 7 ) ? 3 : 64;
+
+		result = libpff_deflate_decompress(
+		          compressed_data[ data_index ],
+		          compressed_data_sizes[ data_index ],
+		          uncompressed_data,
+		          &uncompressed_data_size,
+		          &error );
+
+		PFF_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		PFF_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* The same data is valid if the output fits
+	 */
+	uncompressed_data_size = 64;
+
+	result = libpff_deflate_decompress(
+	          output_too_small,
+	          8,
+	          uncompressed_data,
+	          &uncompressed_data_size,
+	          &error );
+
+	PFF_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	PFF_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	return( 0 );
+}
+
+/* Tests the decompression of data that is cut off at every size
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_deflate_cut_off_data(
+     void )
+{
+	uint8_t uncompressed_data[ 7640 ];
+
+	libcerror_error_t *error      = NULL;
+	size_t compressed_data_size   = 0;
+	size_t uncompressed_data_size = 0;
+	int has_zlib_header           = 0;
+	int result                    = 0;
+
+	for( compressed_data_size = 2;
+	     compressed_data_size < 2627;
+	     compressed_data_size++ )
+	{
+		for( has_zlib_header = 0;
+		     has_zlib_header < 2;
+		     has_zlib_header++ )
+		{
+			uncompressed_data_size = 7640;
+
+			if( has_zlib_header != 0 )
+			{
+				result = libpff_deflate_decompress_zlib(
+				          pff_test_deflate_compressed_data,
+				          compressed_data_size,
+				          uncompressed_data,
+				          &uncompressed_data_size,
+				          &error );
+			}
+			else
+			{
+				result = libpff_deflate_decompress(
+				          &( pff_test_deflate_compressed_data[ 2 ] ),
+				          compressed_data_size - 1,
+				          uncompressed_data,
+				          &uncompressed_data_size,
+				          &error );
+			}
+			/* Data that is reported as decompressed must be the start of the original data
+			 */
+			if( result == 1 )
+			{
+				PFF_TEST_ASSERT_IS_NULL(
+				 "error",
+				 error );
+
+				result = memory_compare(
+				          uncompressed_data,
+				          pff_test_deflate_uncompressed_data,
+				          uncompressed_data_size );
+
+				PFF_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 0 );
+			}
+			else
+			{
+				PFF_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 -1 );
+
+				PFF_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+		}
+	}
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	return( 0 );
+}
+
+#if defined( HAVE_PFF_TEST_MEMORY )
+
+/* Tests the libpff_deflate_decompress_zlib function with memory functions that fail
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_deflate_failing_memory_functions(
+     void )
+{
+	uint8_t uncompressed_data[ 7640 ];
+
+	int *attempts_before_fail[ 2 ] = {
+		&pff_test_malloc_attempts_before_fail,
+		&pff_test_memset_attempts_before_fail };
+
+	libcerror_error_t *error      = NULL;
+	size_t uncompressed_data_size = 0;
+	int function_index            = 0;
+	int has_failed                = 0;
+	int result                    = 0;
+	int test_number               = 0;
+
+	for( function_index = 0;
+	     function_index < 2;
+	     function_index++ )
+	{
+		/* Stops at the first number without a failure, for which the data must be decompressed
+		 */
+		test_number = 0;
+
+		do
+		{
+			uncompressed_data_size = 7640;
+
+			*( attempts_before_fail[ function_index ] ) = test_number;
+
+			result = libpff_deflate_decompress_zlib(
+			          pff_test_deflate_compressed_data,
+			          2627,
+			          uncompressed_data,
+			          &uncompressed_data_size,
+			          &error );
+
+			has_failed = ( *( attempts_before_fail[ function_index ] ) == -1 );
+
+			*( attempts_before_fail[ function_index ] ) = -1;
+
+			PFF_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 ( has_failed != 0 ) ? -1 : 1 );
+
+			if( has_failed != 0 )
+			{
+				PFF_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+			test_number++;
+		}
+		while( has_failed != 0 );
+	}
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_PFF_TEST_MEMORY ) */
+
+/* Tests libpff_deflate_calculate_adler32 against a byte wise calculation
+ * Returns 1 if successful or 0 if not
+ */
+int pff_test_deflate_calculate_adler32_values(
+     void )
+{
+	uint8_t data[ 11200 ];
+
+	/* With 0x15b0 bytes of value 1 the last initial value results in a sum of 65521
+	 */
+	uint32_t initial_values[ 4 ] = { 1, 0xfff0fff0UL, 0x12340000UL, 65521 - 0x15b0 };
+	uint8_t fill_values[ 4 ]     = { 0x00, 0x01, 0xf1, 0xff };
+
+	libcerror_error_t *error     = NULL;
+	size_t data_index            = 0;
+	size_t data_size             = 0;
+	uint32_t checksum            = 0;
+	uint32_t expected_checksum   = 0;
+	uint32_t lower_word          = 0;
+	uint32_t upper_word          = 0;
+	int fill_index               = 0;
+	int initial_index            = 0;
+	int result                   = 0;
+
+	for( fill_index = 0;
+	     fill_index < 4;
+	     fill_index++ )
+	{
+		for( data_index = 0;
+		     data_index < 11200;
+		     data_index++ )
+		{
+			data[ data_index ] = fill_values[ fill_index ];
+		}
+		for( initial_index = 0;
+		     initial_index < 4;
+		     initial_index++ )
+		{
+			lower_word = initial_values[ initial_index ] & 0xffff;
+			upper_word = initial_values[ initial_index ] >> 16;
+			data_index = 0;
+
+			for( data_size = 1;
+			     data_size <= 11200;
+			     data_size++ )
+			{
+				lower_word = ( lower_word + data[ data_index++ ] ) % 65521;
+				upper_word = ( upper_word + lower_word ) % 65521;
+
+				/* Check sizes around the block size of 0x15b0 and small sizes
+				 */
+				if( ( data_size > 64 )
+				 && ( ( data_size % 0x15b0 ) > 32 ) )
+				{
+					continue;
+				}
+				expected_checksum = ( upper_word << 16 ) | lower_word;
+
+				result = libpff_deflate_calculate_adler32(
+				          &checksum,
+				          data,
+				          data_size,
+				          initial_values[ initial_index ],
+				          &error );
+
+				PFF_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				PFF_TEST_ASSERT_EQUAL_UINT32(
+				 "checksum",
+				 checksum,
+				 expected_checksum );
+			}
+		}
+	}
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBPFF_DLL_IMPORT ) */
 
 /* The main program
@@ -2893,6 +3270,26 @@ int main(
 	PFF_TEST_RUN(
 	 "libpff_deflate_blocks_and_errors",
 	 pff_test_deflate_blocks_and_errors );
+
+	PFF_TEST_RUN(
+	 "libpff_deflate_invalid_data",
+	 pff_test_deflate_invalid_data );
+
+	PFF_TEST_RUN(
+	 "libpff_deflate_cut_off_data",
+	 pff_test_deflate_cut_off_data );
+
+#if defined( HAVE_PFF_TEST_MEMORY )
+
+	PFF_TEST_RUN(
+	 "libpff_deflate_failing_memory_functions",
+	 pff_test_deflate_failing_memory_functions );
+
+#endif
+
+	PFF_TEST_RUN(
+	 "libpff_deflate_calculate_adler32_values",
+	 pff_test_deflate_calculate_adler32_values );
 
 #endif /* defined( __GNUC__ ) && !defined( LIBPFF_DLL_IMPORT ) */
 
