@@ -244,6 +244,108 @@ RUN_TEST_BINARIES(
   [SKIP_TOOLS_TESTS],
   [tools_export_handle tools_getopt tools_info_handle tools_item_file tools_log_handle tools_output tools_pffinput tools_signal])
 
+RUN_TEST_BINARIES_WITH_SYNTHETIC_FILE(
+  [SKIP_TOOLS_TESTS],
+  [tools_export_handle tools_info_handle tools_item_file])
+
+AT_SETUP([pffinfo with a synthetic file])
+
+AT_SKIP_IF(
+  [test -n "${SKIP_TOOLS_TESTS}"])
+
+TEST_FILE=`ath_fn_resolve_test_file "synthetic.pst"`
+
+AT_CHECK([ath_fn_run_test_binary pff_test_synthetic_file "${TEST_FILE}"])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo "${TEST_FILE}"], [0], [stdout])
+AT_CHECK([grep "File content type:.*Personal Storage Tables (PST)" stdout], [0], [ignore])
+AT_CHECK([grep "File type:.*64-bit" stdout], [0], [ignore])
+AT_CHECK([grep "Encryption type:.*none" stdout], [0], [ignore])
+AT_CHECK([grep "Folders:.*Subtree, Wastbox, Finder" stdout], [0], [ignore])
+AT_CHECK([grep "Password checksum:.*0x12345678" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo -a -c windows-1251 -v "${TEST_FILE}"], [0], [stdout], [ignore])
+AT_CHECK([grep "File type:.*64-bit" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo -c bogus "${TEST_FILE}"], [0], [ignore], [stderr])
+AT_CHECK([grep "Unsupported ASCII codepage" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo -h], [0], [stdout])
+AT_CHECK([grep "Usage: pffinfo" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo -V], [0], [stdout])
+AT_CHECK([grep "Copyright" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo -Z], [1], [ignore], [stderr])
+AT_CHECK([grep "Invalid argument" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo], [1], [ignore], [stderr])
+AT_CHECK([grep "Missing source file" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffinfo missing.pst], [1], [ignore], [stderr])
+AT_CHECK([grep "Unable to open" stderr], [0], [ignore])
+
+AT_CLEANUP
+
+AT_SETUP([pffexport with a synthetic file])
+
+AT_SKIP_IF(
+  [test -n "${SKIP_TOOLS_TESTS}"])
+
+TEST_FILE=`ath_fn_resolve_test_file "synthetic.pst"`
+
+AT_CHECK([ath_fn_run_test_binary pff_test_synthetic_file "${TEST_FILE}"])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -m all -f all -t export -l export.log "${TEST_FILE}"], [0], [stdout], [ignore])
+AT_CHECK([grep "Export completed" stdout], [0], [ignore])
+AT_CHECK([test -f "export.export/Top of Personal Folders/Inbox/Message00001/OutlookHeaders.txt"])
+AT_CHECK([test -f "export.export/Top of Personal Folders/Inbox/Message00001/Attachments/1_small.txt"])
+AT_CHECK([grep "attached data" "export.export/Top of Personal Folders/Inbox/Message00001/Attachments/1_small.txt"], [0], [ignore])
+AT_CHECK([test -f "export.orphans/Message00001/OutlookHeaders.txt"])
+AT_CHECK([test -s export.log])
+
+dnl The default target is the name of the source file
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -q -d -c windows-1251 synthetic.pst], [0], [stdout], [ignore])
+AT_CHECK([test -f "synthetic.pst.export/Top of Personal Folders/Inbox/Message00001/ItemValues.txt"])
+
+dnl An export directory that already exists is not overwritten
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -t export "${TEST_FILE}"], [1], [ignore], [stderr])
+AT_CHECK([grep "already exists" stderr], [0], [ignore])
+
+AT_CHECK([mkdir orphans_exists.orphans recovered_exists.recovered])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -m all -t orphans_exists "${TEST_FILE}"], [1], [ignore], [stderr])
+AT_CHECK([grep "orphans_exists.orphans already exists" stderr], [0], [ignore])
+AT_CHECK([test ! -d orphans_exists.export])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -m all -t recovered_exists "${TEST_FILE}"], [1], [ignore], [stderr])
+AT_CHECK([grep "recovered_exists.recovered already exists" stderr], [0], [ignore])
+AT_CHECK([test ! -d recovered_exists.export])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -m bogus -f bogus -v -t unsupported "${TEST_FILE}"], [0], [ignore], [stderr])
+AT_CHECK([grep "Unsupported export mode" stderr], [0], [ignore])
+AT_CHECK([grep "Unsupported preferred export format" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -h], [0], [stdout])
+AT_CHECK([grep "Usage: pffexport" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -V], [0], [stdout])
+AT_CHECK([grep "Copyright" stdout], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -Z], [1], [ignore], [stderr])
+AT_CHECK([grep "Invalid argument" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport], [1], [ignore], [stderr])
+AT_CHECK([grep "Missing source file" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -t missing missing.pst], [1], [ignore], [stderr])
+AT_CHECK([grep "Error opening file" stderr], [0], [ignore])
+
+AT_CHECK([ath_fn_run_pfftools_binary pffexport -l missing/export.log -t nolog "${TEST_FILE}"], [1], [ignore], [stderr])
+AT_CHECK([grep "Unable to open log file" stderr], [0], [ignore])
+
+AT_CLEANUP
+
 RUN_TEST_BINARIES_WITH_INPUT(
   [SKIP_TOOLS_TESTS],
   [tools_export_handle tools_info_handle tools_item_file],

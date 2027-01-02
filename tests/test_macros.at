@@ -186,3 +186,29 @@ m4_define([RUN_TEST_BINARIES_WITH_INPUT],
       AT_CLEANUP])
     ])
   ])
+
+dnl Runs one or more test binaries with a synthetic file as input.
+dnl Arguments:
+dnl   skip_condition
+dnl   test_names
+m4_define([RUN_TEST_BINARIES_WITH_SYNTHETIC_FILE],
+  [m4_ifblank([$2], [m4_fatal([Missing test names])])
+
+  m4_foreach_w(
+    [test_name],
+    [$2],
+    [m4_define(
+      [test_binary],
+      [m4_expand(test_prefix[]_test_[]test_name)])dnl
+
+    AT_SETUP(test_binary[ with a synthetic file])
+
+    AT_SKIP_IF(
+      [test -n "${]$1[}"])
+
+    TEST_FILE=`ath_fn_resolve_test_file "synthetic.pst"`
+
+    AT_CHECK([ath_fn_run_test_binary pff_test_synthetic_file "${TEST_FILE}"])
+    AT_CHECK([ath_fn_run_test_binary test_binary "${TEST_FILE}"])
+    AT_CLEANUP])
+  ])

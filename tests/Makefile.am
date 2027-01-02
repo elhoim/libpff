@@ -96,6 +96,7 @@ check_PROGRAMS = \
 	pff_test_recover \
 	pff_test_reference_descriptor \
 	pff_test_support \
+	pff_test_synthetic_file \
 	pff_test_table \
 	pff_test_table_block_index \
 	pff_test_table_header \
@@ -905,6 +906,29 @@ pff_test_support_LDADD = \
 	../libpff/libpff.la \
 	@LIBCERROR_LIBADD@
 
+pff_test_synthetic_file_SOURCES = \
+	pff_test_functions.c pff_test_functions.h \
+	pff_test_image.c pff_test_image.h \
+	pff_test_libbfio.h \
+	pff_test_libcerror.h \
+	pff_test_libpff.h \
+	pff_test_macros.h \
+	pff_test_memory.c pff_test_memory.h \
+	pff_test_synthetic_file.c \
+	pff_test_unused.h
+
+pff_test_synthetic_file_LDADD = \
+	@LIBBFIO_LIBADD@ \
+	@LIBCPATH_LIBADD@ \
+	@LIBCFILE_LIBADD@ \
+	@LIBUNA_LIBADD@ \
+	@LIBCSPLIT_LIBADD@ \
+	@LIBCNOTIFY_LIBADD@ \
+	@LIBCLOCALE_LIBADD@ \
+	@LIBCDATA_LIBADD@ \
+	../libpff/libpff.la \
+	@LIBCERROR_LIBADD@
+
 pff_test_table_SOURCES = \
 	pff_test_libbfio.h \
 	pff_test_libcdata.h \
@@ -975,6 +999,7 @@ pff_test_tools_export_handle_SOURCES = \
 	../pfftools/pffinput.c ../pfftools/pffinput.h \
 	pff_test_function_hooks.c pff_test_function_hooks.h \
 	pff_test_getopt.c pff_test_getopt.h \
+	pff_test_image.c pff_test_image.h \
 	pff_test_libcerror.h \
 	pff_test_libclocale.h \
 	pff_test_libcnotify.h \
@@ -1122,8 +1147,11 @@ atconfig: $(top_builddir)/config.status
 
 check-build: $(check_PROGRAMS)
 
+# The test programs can rebuild object files that are shared with the tools, link the tools again
+# so that both use the same object files. Otherwise gcov reports mismatching profile data.
 check-local: $(check_AUTOTESTS)
-	@fail=0; \
+	@(cd ../pfftools && $(MAKE) $(AM_MAKEFLAGS) all) || exit 1; \
+	fail=0; \
 	for test_suite in $(check_AUTOTESTS); do \
 		$(AM_TESTS_ENVIRONMENT) $(SHELL) "./$$test_suite" $(TESTSUITEFLAGS) || fail=1; \
 		echo ""; \
