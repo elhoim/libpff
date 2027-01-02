@@ -1147,8 +1147,11 @@ atconfig: $(top_builddir)/config.status
 
 check-build: $(check_PROGRAMS)
 
+# The test programs can rebuild object files that are shared with the tools, link the tools again
+# so that both use the same object files. Otherwise gcov reports mismatching profile data.
 check-local: $(check_AUTOTESTS)
-	@fail=0; \
+	@(cd ../pfftools && $(MAKE) $(AM_MAKEFLAGS) all) || exit 1; \
+	fail=0; \
 	for test_suite in $(check_AUTOTESTS); do \
 		$(AM_TESTS_ENVIRONMENT) $(SHELL) "./$$test_suite" $(TESTSUITEFLAGS) || fail=1; \
 		echo ""; \
